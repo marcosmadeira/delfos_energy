@@ -70,7 +70,7 @@ Docker Compose
 git clone <repo-url>
 cd projeto
 2. Subir os containers
-docker-compose up --build
+docker compose up --build
 3. Acessar os serviços
 API: http://localhost:8000
 Dagster UI: http://localhost:3000
