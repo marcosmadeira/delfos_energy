@@ -1,0 +1,181 @@
+services:
+  # ----------------------
+  # SOURCE DATABASE
+  # ----------------------
+  source_db:
+    image: postgres:15
+    container_name: source_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: source_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - source_db_data:/var/lib/postgresql/data
+    networks:
+      - etl_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ----------------------
+  # TARGET DATABASE
+  # ----------------------
+  target_db:
+    image: postgres:15
+    container_name: target_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: target_db
+    ports:
+      - "5434:5432"
+    volumes:
+      - target_db_data:/var/lib/postgresql/data
+    networks:
+      - etl_network
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ----------------------
+  # PGADMIN
+  # ----------------------
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      - source_db
+      - target_db
+    networks:
+      - etl_network
+
+  # ----------------------
+  # FASTAPI
+  # ----------------------
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    container_name: fastapi
+    # command: uvicorn api.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      source_db:
+        condition: service_healthy
+    networks:
+      - etl_network
+    environment:
+      - PYTHONPATH=/app
+
+  # ----------------------
+  # ETL SCRIPT
+  # ----------------------
+  etl:
+    build:
+      context: .
+      dockerfile: etl/Dockerfile
+    container_name: etl
+    working_dir: /app
+    # command: python etl/main.py
+    depends_on:
+      api:
+        condition: service_started
+      target_db:
+        condition: service_healthy
+      seed_source:
+        condition: service_completed_successfully
+      init_target_db:
+        condition: service_completed_successfully
+    volumes:
+      - .:/app
+    environment:
+      - PYTHONPATH=/app
+    networks:
+      - etl_network
+
+  # ----------------------
+  # DAGSTER
+  # ----------------------
+  dagster:
+    build:
+      context: .
+      dockerfile: dagster_pipeline/Dockerfile
+    container_name: dagster
+    # command: dagster dev -h 0.0.0.0 -p 3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - source_db
+      - target_db
+    environment:
+      - PYTHONPATH=/app 
+    networks:
+      - etl_network
+
+
+  seed_source:
+    build:
+      context: .
+      dockerfile: etl/Dockerfile
+    container_name: seed_source
+    command: python scripts/seed_source_db.py
+    depends_on:
+      source_db:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    environment:
+      - PYTHONPATH=/app
+    networks:
+      - etl_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+
+  init_target_db:
+    build:
+      context: .
+      dockerfile: etl/Dockerfile
+    container_name: init_target_db
+    command: python scripts/init_target_db.py
+    depends_on:
+      target_db:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    environment:
+      - PYTHONPATH=/app
+    networks:
+      - etl_network
+# ----------------------
+# VOLUMES
+# ----------------------
+volumes:
+  source_db_data:
+  target_db_data:
+  pgadmin_data:
+
+# ----------------------
+# NETWORK
+# ----------------------
+networks:
+  etl_network:
+    driver: bridge

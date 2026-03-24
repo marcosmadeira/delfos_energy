@@ -1,0 +1,17 @@
+# API
+fastapi
+uvicorn
+sqlalchemy
+psycopg2-binary
+# ETL
+httpx
+pandas
+sqlalchemy
+psycopg2-binary
+# DAGSTER
+dagster
+dagster-webserver
+pandas
+sqlalchemy
+psycopg2-binary
+httpx
